@@ -1,179 +1,108 @@
 <template>
   <v-container>
-    <v-layout row wrap>
-      <v-spacer />
-      <v-flex xs12>
+    <v-row>
+      <v-col cols="12">
         <v-alert
+          v-model="alert.success"
           style="width: 500px"
-          v-model="alertSuccess"
           type="success"
-          dismissible
+          closable
           transition="scale-transition"
         >
-          {{ alertMsg }}
+          {{ alert.msg }}
         </v-alert>
         <v-alert
+          v-model="alert.fail"
           style="width: 500px"
-          v-model="alertFail"
           type="error"
-          dismissible
+          closable
           transition="scale-transition"
         >
-          {{ alertMsg }}
+          {{ alert.msg }}
         </v-alert>
         <v-card class="mx-auto" style="max-width: 1000px;">
-          <v-system-bar color="grey darken-2" dark />
-          <v-toolbar color="grey darken-1" cards dark flat>
-            <v-card-title class="title font-weight-regular"
-              >Add New Project</v-card-title
-            >
+          <v-toolbar color="grey-darken-1">
+            <v-card-title class="font-weight-regular">Add New Project</v-card-title>
           </v-toolbar>
-          <v-form ref="form" class="pa-3 pt-4">
-            <v-layout column>
-              <v-flex>
-                <v-text-field
-                  required
-                  @blur="$v.name.$touch()"
-                  @change="$v.name.$touch()"
-                  :error-messages="nameErrors"
-                  v-model="name"
-                  filled
-                  color="deep-purple"
-                  label="Project Name*"
-                />
-                <v-text-field
-                  required
-                  @blur="$v.code.$touch()"
-                  @change="$v.code.$touch()"
-                  :error-messages="codeErrors"
-                  v-model="code"
-                  filled
-                  color="deep-purple"
-                  label="Tracking Code*"
-                />
-                <v-menu
-                  v-model="dateMenu"
-                  :close-on-content-click="false"
-                  :nudge-right="40"
-                  transition="scale-transition"
-                  offset-y
-                  min-width="290px"
-                >
-                  <template v-slot:activator="{ on }">
-                    <v-text-field
-                      v-model="dateFormatted"
-                      label="Date"
-                      prepend-icon="mdi-calendar"
-                      readonly
-                      v-on="on"
-                    ></v-text-field>
-                  </template>
-                  <v-date-picker
-                    v-model="date"
-                    @input="dateMenu = false"
-                  ></v-date-picker>
-                </v-menu>
-              </v-flex>
-            </v-layout>
+          <v-form v-model="formValid" class="pa-3 pt-4">
+            <v-text-field
+              v-model="name"
+              autocomplete="off"
+              :rules="[required('Project name is required')]"
+              variant="filled"
+              color="deep-purple"
+              label="Project Name*"
+            />
+            <v-text-field
+              v-model="code"
+              autocomplete="off"
+              :rules="[required('Tracking Code is required')]"
+              variant="filled"
+              color="deep-purple"
+              label="Tracking Code*"
+            />
+            <v-select
+              v-model="category"
+              :items="[{ title: 'Side job', value: 'side' }, { title: 'Employer', value: 'employer' }]"
+              variant="filled"
+              label="Category"
+            />
+            <DateMenuField v-model="date" label="Date" />
           </v-form>
           <v-divider />
           <v-card-actions>
             <v-btn
-              @click="addProject()"
-              :disabled="$v.$invalid"
-              class="white--text"
-              color="deep-purple accent-4"
-              depressed
+              :disabled="!formValid"
+              class="text-white"
+              color="deep-purple-accent-4"
+              variant="flat"
+              @click="addProject"
             >
-              <v-icon left>mdi-content-save-check</v-icon>Add
+              <v-icon start>mdi-account-check</v-icon>Add
             </v-btn>
           </v-card-actions>
         </v-card>
-      </v-flex>
-      <v-spacer />
-    </v-layout>
+      </v-col>
+    </v-row>
   </v-container>
 </template>
-<script>
-import axios from "axios";
-import { required } from "vuelidate/lib/validators";
-const backendServer = process.env.VUE_APP_BACKEND_SERVER;
 
-export default {
-  validations: {
-    name: { required },
-    date: { required },
-    code: { required }
-  },
-  data() {
-    return {
-      name: "",
-      dateMenu: false,
-      date: new Date().toISOString().substr(0, 10),
-      code: "",
-      alertFail: false,
-      alertSuccess: false,
-      alertMsg: ""
-    };
-  },
-  methods: {
-    addProject() {
-      this.$store.state.dynamicProgress = true;
-      this.$store.state.progressTitle = "Saving Project";
-      let formData = new FormData();
-      formData.append("name", this.name);
-      formData.append("date", this.date);
-      formData.append("code", this.code);
-      axios
-        .post(backendServer + "/addProject/", formData, {
-          headers: {
-            "Content-Type": "multipart/form-data"
-          }
-        })
-        .then(() => {
-          this.name = "";
-          this.code = "";
-          this.$store.state.dynamicProgress = false;
-          this.alertSuccess = true;
-          this.alertMsg = "Project added successfully";
-          setTimeout(() => {
-            this.alertSuccess = false;
-          }, 3000);
-        })
-        .catch(err => {
-          this.$store.state.dynamicProgress = false;
-          this.alertFail = true;
-          this.alertMsg = "This Project was not added, something went wrong";
-          console.log(err.response.data.error);
-        });
-    }
-  },
-  computed: {
-    dateFormatted() {
-      if (!this.date) {
-        return null;
-      }
-      const [year, month, day] = this.date.split("-");
-      return `${day}/${month}/${year}`;
-    },
-    nameErrors() {
-      const errors = [];
-      if (!this.$v.name.$dirty) return errors;
-      !this.$v.name.required && errors.push("Project name is required");
-      return errors;
-    },
-    dateErrors() {
-      const errors = [];
-      if (!this.$v.date.$dirty) return errors;
-      !this.$v.date.required && errors.push("Date is required");
-      return errors;
-    },
-    codeErrors() {
-      const errors = [];
-      if (!this.$v.code.$dirty) return errors;
-      !this.$v.code.required && errors.push("Tracking Code is required");
-      return errors;
-    }
+<script setup>
+import { ref } from 'vue'
+import api from '@/plugins/api'
+import { useUi } from '@/composables/useUi'
+import { useAlerts } from '@/composables/useAlerts'
+import DateMenuField from './DateMenuField.vue'
+
+const ui = useUi()
+const { alert, showSuccess, showFail } = useAlerts()
+
+const formValid = ref(false)
+const name = ref('')
+const code = ref('')
+const category = ref('side')
+const date = ref(new Date().toISOString().slice(0, 10))
+
+const required = (msg) => (v) => !!v || msg
+
+async function addProject () {
+  ui.dynamicProgress = true
+  ui.progressTitle = 'Saving Project'
+  try {
+    await api.post('/addProject', {
+      name: name.value,
+      date: date.value,
+      code: code.value,
+      category: category.value
+    })
+    name.value = ''
+    code.value = ''
+    showSuccess('Project added successfully')
+  } catch (err) {
+    showFail('This Project was not added, something went wrong')
+    console.log(err.response && err.response.data)
+  } finally {
+    ui.dynamicProgress = false
   }
-};
+}
 </script>

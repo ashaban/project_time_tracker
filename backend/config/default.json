@@ -1,11 +1,11 @@
 {
   "server": {
     "hostname": "0.0.0.0",
-    "port": 3001
+    "port": 3003
   },
   "mongo": {
     "host": "localhost",
-    "db": "TIMESHEET",
+    "db": "PRIVATETIMESHEET",
     "user": "",
     "password": "",
     "port": "27017"
@@ -16,5 +16,12 @@
   },
   "logger": {
     "level": "info"
+  },
+  "postgres": {
+    "host": "localhost",
+    "port": 5432,
+    "db": "private_timesheet",
+    "user": "timetracker",
+    "password": "dadd65d2b22151f19bf3f7236ef6c251"
   }
 }

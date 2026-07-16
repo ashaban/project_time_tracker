@@ -1,85 +1,70 @@
 <template>
-  <v-container grid-list-xs>
-    Projects List
-    <v-data-table
-      :headers="reportHeader"
-      :items="reportRows"
-      pagination.sync="pagination"
-      item-key="id"
-    >
-      <template v-slot:item="props">
-        <tr>
-          <td>{{ props.item.name }}</td>
-          <td>{{ props.item.code }}</td>
-          <td>{{ props.item.status }}</td>
-          <td>
-            <v-btn
-              color="secondary"
-              round
-              small
-              @click="changeStatus(props.item._id, 'inactive')"
-              v-if="props.item.status === 'active'"
-            >
-              <v-icon>mdi-pencil</v-icon>
-              Deactivate
-            </v-btn>
-            <v-btn
-              color="secondary"
-              round
-              small
-              @click="changeStatus(props.item._id, 'active')"
-              v-else
-            >
-              <v-icon>mdi-pencil</v-icon>
-              Activate
-            </v-btn>
-          </td>
-        </tr>
+  <v-container>
+    <v-data-table :headers="reportHeader" :items="reportRows" item-value="_id">
+      <template #[`item.category`]="{ item }">
+        <v-chip size="small" variant="tonal" :color="item.category === 'employer' ? 'indigo' : 'teal'">
+          {{ item.category }}
+        </v-chip>
+      </template>
+      <template #[`item.actions`]="{ item }">
+        <v-btn
+          v-if="item.status === 'active'"
+          color="secondary"
+          rounded
+          size="small"
+          @click="changeStatus(item._id, 'inactive')"
+        >
+          <v-icon start>mdi-pencil</v-icon>
+          Deactivate
+        </v-btn>
+        <v-btn
+          v-else
+          color="secondary"
+          rounded
+          size="small"
+          @click="changeStatus(item._id, 'active')"
+        >
+          <v-icon start>mdi-pencil</v-icon>
+          Activate
+        </v-btn>
       </template>
     </v-data-table>
   </v-container>
 </template>
-<script>
-import axios from 'axios'
-const backendServer = process.env.VUE_APP_BACKEND_SERVER
-export default {
-  data () {
-    return {
-      reportRows: [],
-      reportHeader: [
-        { text: "Name", value: "name" },
-        { text: "Code", value: "code" },
-        { text: "Status", value: "status" }
-      ]
-    }
-  },
-  methods: {
-    getReport () {
-      axios.get(backendServer + '/getProjects').then((response) => {
-        this.reportRows = response.data
-      })
-    },
-    changeStatus (id, status) {
-      this.$store.state.dynamicProgress = true
-      this.$store.state.progressTitle = 'Changing Status'
-      let formData = new FormData()
-      formData.append('id', id)
-      formData.append('status', status)
-      axios.post(backendServer + '/changeProjectStatus/', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data'
-        }
-      }).then(() => {
-        this.$store.state.dynamicProgress = false
-        this.getReport()
-      }).catch((err) => {
-        this.$store.state.dynamicProgress = false
-        console.log(err.response.data.error)
-      })
-    }
-  },
-  created () {
-    this.getReport()
+
+<script setup>
+import { onMounted, ref } from 'vue'
+import api from '@/plugins/api'
+import { useUi } from '@/composables/useUi'
+
+const ui = useUi()
+
+const reportRows = ref([])
+const reportHeader = [
+  { title: 'Name', key: 'name' },
+  { title: 'Code', key: 'code' },
+  { title: 'Category', key: 'category' },
+  { title: 'Status', key: 'status' },
+  { title: '', key: 'actions', sortable: false }
+]
+
+async function getReport () {
+  const response = await api.get('/getProjects')
+  reportRows.value = response.data
+}
+
+async function changeStatus (id, status) {
+  ui.dynamicProgress = true
+  ui.progressTitle = 'Changing Status'
+  try {
+    await api.post('/changeProjectStatus', { id, status })
+    await getReport()
+  } catch (err) {
+    console.log(err.response && err.response.data)
+  } finally {
+    ui.dynamicProgress = false
   }
 }
+
+onMounted(getReport)
 </script>
