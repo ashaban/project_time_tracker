@@ -9,12 +9,16 @@
       <v-text-field
         :model-value="formatted"
         :label="label"
-        prepend-icon="mdi-calendar"
+        :clearable="clearable"
+        prepend-inner-icon="mdi-calendar-blank-outline"
         readonly
         v-bind="activatorProps"
+        @click:clear.stop="emit('update:modelValue', '')"
       />
     </template>
-    <v-date-picker :model-value="dateObj" @update:model-value="pick" />
+    <v-card class="glass" rounded="xl">
+      <v-date-picker :model-value="dateObj" color="primary" bg-color="transparent" @update:model-value="pick" />
+    </v-card>
   </v-menu>
 </template>
 
@@ -25,7 +29,8 @@ import { computed, ref } from 'vue'
 // the Date-object conversion Vuetify 3 pickers require is contained here.
 const props = defineProps({
   modelValue: { type: String, default: '' },
-  label: { type: String, default: 'Date' }
+  label: { type: String, default: 'Date' },
+  clearable: { type: Boolean, default: false }
 })
 const emit = defineEmits(['update:modelValue'])
 
@@ -44,6 +49,9 @@ const formatted = computed(() => {
 })
 
 function pick (date) {
+  if (!date) {
+    return
+  }
   const pad = (n) => String(n).padStart(2, '0')
   emit('update:modelValue', `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`)
   menu.value = false

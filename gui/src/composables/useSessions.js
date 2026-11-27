@@ -33,6 +33,15 @@ function formatElapsed (ms) {
   )
 }
 
+// Local Date for a lap's end, from its "DD-MM-YYYY" endDate (or start date)
+// and "HH:MM:SS" end.
+function lapEndInstant (lap) {
+  const [d, mo, y] = String(lap.endDate || lap.date).split('-').map(Number)
+  const [h, m, sec] = String(lap.end).split(':').map(Number)
+  const t = new Date(y, mo - 1, d, h, m, sec || 0)
+  return isNaN(t) ? null : t
+}
+
 const DEFAULT_TITLE = 'Project Time Tracking'
 
 export function useSessions () {
@@ -87,6 +96,11 @@ export function useSessions () {
       try {
         return await fn()
       } catch (err) {
+        // Signed out: the api interceptor already sends the user to the login
+        // page, and retrying cannot succeed.
+        if (err.response && err.response.status === 401) {
+          throw err
+        }
         if (attempt === 3) {
           ui.errorTitle = 'Sync failed'
           ui.errorDescription = 'Could not sync tracking progress with the server. Check that the server is running, then pause and resume to retry.'
@@ -187,6 +201,39 @@ export function useSessions () {
     updateProgress(s)
   }
 
+  // Rewinds/advances the session's origin instant to match a corrected
+  // "HH:MM[:SS]" clock time, keeping the same calendar day. (Browsers drop
+  // the seconds from <input type="time"> when they are :00.) Rejected if it
+  // would put the start after the end of the first lap, or after now while
+  // that lap is still open — otherwise the first lap would go negative.
+  function setStartTime (s, timeStr) {
+    const match = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(String(timeStr).trim())
+    if (!match) {
+      return false
+    }
+    const h = Number(match[1])
+    const m = Number(match[2])
+    const sec = match[3] ? Number(match[3]) : 0
+    if (h > 23 || m > 59 || sec > 59) {
+      return false
+    }
+    const newBegan = new Date(s.timeBeganD)
+    newBegan.setHours(h, m, sec, 0)
+    const firstLapEnd = s.data.time[0] && s.data.time[0].end ? lapEndInstant(s.data.time[0]) : null
+    const limit = firstLapEnd || new Date()
+    if (newBegan >= limit) {
+      return false
+    }
+    const reference = s.data.running ? new Date() : s.timeStoppedD || new Date()
+    s.timeBeganD = newBegan
+    s.data.timeBegan = newBegan
+    s.data.time[0].start = formatClockTime(newBegan)
+    s.data.time[0].date = formatDate(newBegan)
+    s.data.worked = formatElapsed(reference - s.timeBeganD - s.stoppedDuration)
+    updateProgress(s)
+    return true
+  }
+
   function pause (s) {
     if (!s.data.running) {
       return
@@ -261,6 +308,7 @@ export function useSessions () {
     sessionFor,
     loadSessions,
     startSession,
+    setStartTime,
     resume,
     pause,
     reset,

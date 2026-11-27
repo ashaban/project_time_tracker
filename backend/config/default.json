@@ -1,6 +1,6 @@
 {
   "server": {
-    "hostname": "0.0.0.0",
+    "hostname": "127.0.0.1",
     "port": 3003
   },
   "mongo": {
@@ -11,17 +11,15 @@
     "port": "27017"
   },
   "auth": {
-    "secret": "3084e343-71bc-4247-86e4-ea210af89c28",
-    "tokenDuration": 5400
-  },
-  "logger": {
-    "level": "info"
+    "secret": "",
+    "tokenDays": 30,
+    "secureCookie": false
   },
   "postgres": {
     "host": "localhost",
     "port": 5432,
     "db": "private_timesheet",
     "user": "timetracker",
-    "password": "dadd65d2b22151f19bf3f7236ef6c251"
+    "password": ""
   }
 }

@@ -1,0 +1,7 @@
+node_modules/
+gui/dist/
+backend/lib/dump/
+npm-debug.log
+*.log
+backend/config/local.json
+.env

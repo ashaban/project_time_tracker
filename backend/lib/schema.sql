@@ -43,3 +43,11 @@ BEGIN
     DROP TABLE progress;
   END IF;
 END $$;
+
+CREATE INDEX IF NOT EXISTS hours_project_id_idx ON hours(project_id);
+
+-- Logins; managed with scripts/set-password.js
+CREATE TABLE IF NOT EXISTS users (
+  username      TEXT PRIMARY KEY,
+  password_hash TEXT NOT NULL
+);

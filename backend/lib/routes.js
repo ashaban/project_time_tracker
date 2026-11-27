@@ -9,6 +9,9 @@ const router = express.Router()
 // same in JS so report boundaries stay identical.
 const toDate = (v) => (v instanceof Date ? v : new Date(v))
 
+const STATUSES = ['active', 'inactive']
+const CATEGORIES = ['side', 'employer']
+
 function projectRow (r) {
   return { _id: r.id, name: r.name, date: r.date, code: r.code, status: r.status, category: r.category }
 }
@@ -18,10 +21,13 @@ router.post('/addProject', async (req, res) => {
   if (!name || !date || !code) {
     return res.status(400).json({ error: 'name, date and code are required' })
   }
+  if (category !== undefined && !CATEGORIES.includes(category)) {
+    return res.status(400).json({ error: `category must be ${CATEGORIES.join(' or ')}` })
+  }
   console.log('Adding a project')
   await db.query(
     'INSERT INTO projects (name, date, code, status, category) VALUES ($1, $2, $3, $4, $5)',
-    [name, toDate(date), code, 'active', category === 'employer' ? 'employer' : 'side']
+    [name, toDate(date), code, 'active', category || 'side']
   )
   console.log('Project added successfully')
   res.status(200).send()
@@ -50,8 +56,8 @@ router.get('/getProjects', async (req, res) => {
 
 router.post('/changeProjectStatus', async (req, res) => {
   const { id, status } = req.body
-  if (!id || !status) {
-    return res.status(400).json({ error: 'id and status are required' })
+  if (!id || !STATUSES.includes(status)) {
+    return res.status(400).json({ error: `id and a status of ${STATUSES.join(' or ')} are required` })
   }
   await db.query('UPDATE projects SET status = $1 WHERE id = $2', [status, id])
   console.log('Project updated successfully')

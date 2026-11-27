@@ -1,25 +1,15 @@
 <template>
-  <v-container>
-    <div class="track-wrap mx-auto">
-      <v-alert
-        v-model="alert.success"
-        style="width: 500px"
-        type="success"
-        closable
-        transition="scale-transition"
-      >
-        {{ alert.msg }}
-      </v-alert>
-      <v-alert
-        v-model="alert.fail"
-        style="width: 500px"
-        type="error"
-        closable
-        transition="scale-transition"
-      >
-        {{ alert.msg }}
-      </v-alert>
+  <div class="page page--narrow track">
+    <AppToast :alert="alert" />
+    <header class="page-head reveal" style="--i: 0">
+      <div class="page-head__icon"><v-icon>mdi-timer-play-outline</v-icon></div>
+      <div>
+        <div class="page-head__title">{{ greeting }}</div>
+        <div class="page-head__sub">{{ todayLabel }} · pick a project and press Start</div>
+      </div>
+    </header>
 
+    <div class="reveal" style="--i: 1">
       <v-row align="center" dense>
         <v-col cols="12" sm="8">
           <v-autocomplete
@@ -38,7 +28,7 @@
           />
         </v-col>
         <v-col cols="12" sm="4" class="d-flex justify-sm-end">
-          <v-chip :color="statusMeta[status].color" variant="tonal" size="large">
+          <v-chip :color="statusMeta[status].color" variant="tonal" size="large" class="status-chip">
             <span v-if="status === 'running'" class="pulse-dot mr-2" />
             <v-icon v-else start size="small">
               {{ status === 'paused' ? 'mdi-pause' : 'mdi-timer-outline' }}
@@ -50,12 +40,34 @@
       <p v-if="status === 'idle'" class="text-caption text-medium-emphasis mt-2 mb-0">
         Select a project, then press Start to begin working. You can start more projects while others keep running.
       </p>
+    </div>
 
-      <div class="hero" :class="`hero--${status}`">
+      <div class="hero reveal" :class="`hero--${status}`" style="--i: 2">
         <div class="session-line">
           <template v-if="focused">
             {{ focusedName }}
-            · Started {{ startedAt }}
+            · Started
+            <input
+              v-if="editingStart"
+              ref="startInputEl"
+              v-model="startInput"
+              type="time"
+              step="1"
+              class="start-edit"
+              @blur="commitStartEdit"
+              @keyup.enter="commitStartEdit"
+              @keyup.esc="editingStart = false"
+              @click.stop
+            >
+            <span
+              v-else
+              class="start-edit-trigger"
+              role="button"
+              tabindex="0"
+              title="Click to correct start time"
+              @click="beginStartEdit"
+              @keydown.enter="beginStartEdit"
+            >{{ startedAt }}</span>
             · {{ pauseCount }} {{ pauseCount === 1 ? 'pause' : 'pauses' }}
             · {{ focused.data.time.length }} {{ focused.data.time.length === 1 ? 'lap' : 'laps' }}
           </template>
@@ -201,6 +213,7 @@
         </div>
       </div>
 
+      <div class="notes glass reveal" style="--i: 3">
       <v-textarea
         v-model="taskModel"
         autocomplete="off"
@@ -210,10 +223,11 @@
         hint="Tasks"
         rows="3"
         auto-grow
+        hide-details
       />
 
       <div v-if="focused && focused.data.time.length" class="laps">
-        <div class="text-overline text-medium-emphasis">Time Laps</div>
+        <div class="section-label mb-2">Time laps</div>
         <div class="laps-list">
           <div v-for="(tm, index) in focused.data.time" :key="index">
             <v-divider v-if="index" />
@@ -235,16 +249,18 @@
           </div>
         </div>
       </div>
-    </div>
-  </v-container>
+      </div>
+  </div>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUi } from '@/composables/useUi'
 import { useAlerts } from '@/composables/useAlerts'
 import { useProjects } from '@/composables/useProjects'
 import { useSessions } from '@/composables/useSessions'
+import { useAuth } from '@/composables/useAuth'
+import AppToast from './AppToast.vue'
 
 const ui = useUi()
 const { alert, showSuccess, showFail } = useAlerts()
@@ -257,6 +273,7 @@ const {
   sessionFor,
   loadSessions,
   startSession,
+  setStartTime,
   resume,
   pause,
   reset,
@@ -267,6 +284,14 @@ const {
 
 const project = ref('')
 const pendingTask = ref('')
+
+const { auth } = useAuth()
+const greeting = computed(() => {
+  const h = new Date().getHours()
+  const part = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
+  return auth.user ? `${part}, ${auth.user.username}` : part
+})
+const todayLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })
 
 const required = (msg) => (v) => !!v || msg
 
@@ -328,6 +353,28 @@ const focusedName = computed(() => (focused.value ? nameOf(focused.value.data.pr
 const startedAt = computed(() =>
   focused.value && focused.value.data.time.length ? focused.value.data.time[0].start : ''
 )
+
+const editingStart = ref(false)
+const startInput = ref('')
+const startInputEl = ref(null)
+
+function beginStartEdit () {
+  if (!focused.value) {
+    return
+  }
+  startInput.value = startedAt.value
+  editingStart.value = true
+  nextTick(() => startInputEl.value?.focus())
+}
+
+function commitStartEdit () {
+  if (editingStart.value && focused.value && startInput.value !== startedAt.value) {
+    if (!setStartTime(focused.value, startInput.value)) {
+      showFail('Start time not changed: it must be earlier than the end of the first lap (or now, if that lap is still running)')
+    }
+  }
+  editingStart.value = false
+}
 const pauseCount = computed(() =>
   focused.value ? focused.value.data.time.filter((tm) => tm.end).length : 0
 )
@@ -457,27 +504,84 @@ onUnmounted(dispose)
 </script>
 
 <style scoped>
-.track-wrap {
-  max-width: 860px;
-}
-
 .hero {
-  background: linear-gradient(160deg, #201d31 0%, #14131d 100%);
-  border-radius: 24px;
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(36, 32, 56, 0.92) 0%, rgba(18, 16, 28, 0.94) 100%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid var(--ptt-line);
+  border-radius: 28px;
   padding: 36px 32px 32px;
   text-align: center;
   color: #e8e6f0;
   margin: 20px 0 24px;
-  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
-  transition: box-shadow 0.3s ease;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4);
+  transition: box-shadow 0.5s ease, border-color 0.5s ease;
+}
+
+/* soft spotlight behind the dial, tinted by state */
+.hero::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 420px;
+  height: 420px;
+  margin: -210px 0 0 -210px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(139, 108, 255, 0.22), transparent 65%);
+  transition: background 0.6s ease;
+  pointer-events: none;
+}
+
+.hero > * {
+  position: relative;
 }
 
 .hero--running {
-  box-shadow: 0 0 0 1px rgba(76, 175, 80, 0.45), 0 8px 44px rgba(76, 175, 80, 0.35);
+  border-color: rgba(70, 214, 140, 0.4);
+  animation: breathe-green 3.2s ease-in-out infinite;
+}
+
+.hero--running::before {
+  background: radial-gradient(circle, rgba(70, 214, 140, 0.2), transparent 65%);
 }
 
 .hero--paused {
-  box-shadow: 0 0 0 1px rgba(255, 193, 7, 0.45), 0 8px 44px rgba(255, 193, 7, 0.28);
+  border-color: rgba(255, 194, 71, 0.4);
+  box-shadow: 0 0 0 1px rgba(255, 194, 71, 0.15), 0 18px 50px rgba(255, 194, 71, 0.14);
+}
+
+.hero--paused::before {
+  background: radial-gradient(circle, rgba(255, 194, 71, 0.14), transparent 65%);
+}
+
+.hero--paused .dial {
+  animation: paused-blink 2.4s ease-in-out infinite;
+}
+
+@keyframes breathe-green {
+  0%, 100% {
+    box-shadow: 0 0 0 1px rgba(70, 214, 140, 0.12), 0 18px 50px rgba(70, 214, 140, 0.14);
+  }
+  50% {
+    box-shadow: 0 0 0 1px rgba(70, 214, 140, 0.3), 0 18px 70px rgba(70, 214, 140, 0.3);
+  }
+}
+
+@keyframes paused-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
+}
+
+.status-chip {
+  font-weight: 600;
+}
+
+.notes {
+  border-radius: 22px;
+  padding: 20px;
 }
 
 .session-line {
@@ -486,6 +590,29 @@ onUnmounted(dispose)
   text-transform: uppercase;
   color: rgba(232, 230, 240, 0.55);
 }
+
+.start-edit-trigger {
+  cursor: pointer;
+  border-bottom: 1px dotted rgba(232, 230, 240, 0.55);
+}
+
+.start-edit-trigger:hover,
+.start-edit-trigger:focus-visible {
+  color: #e8e6f0;
+  outline: none;
+}
+
+.start-edit {
+  font: inherit;
+  letter-spacing: inherit;
+  color: #e8e6f0;
+  background: rgba(232, 230, 240, 0.08);
+  border: 1px solid rgba(232, 230, 240, 0.3);
+  border-radius: 4px;
+  padding: 0 4px;
+  color-scheme: dark;
+}
+
 
 .dial-wrap {
   display: flex;
@@ -500,8 +627,17 @@ onUnmounted(dispose)
 }
 
 .digital {
-  font-family: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
+  font-family: 'JetBrains Mono', ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
   font-variant-numeric: tabular-nums;
+}
+
+.dial {
+  filter: drop-shadow(0 12px 30px rgba(0, 0, 0, 0.45));
+  transition: transform 0.6s var(--ptt-ease);
+}
+
+.hero--running .dial {
+  transform: scale(1.02);
 }
 
 .btn-container {
@@ -590,7 +726,7 @@ onUnmounted(dispose)
 }
 
 .laps {
-  margin-top: 4px;
+  margin-top: 20px;
 }
 
 .laps-list {
@@ -607,15 +743,27 @@ onUnmounted(dispose)
   transition: background 0.15s ease;
 }
 
+.lap-row {
+  border-radius: 10px;
+  animation: lap-in 0.45s var(--ptt-ease) both;
+}
+
 .lap-row:hover {
-  background: rgba(0, 0, 0, 0.03);
+  background: rgba(232, 230, 240, 0.04);
+}
+
+@keyframes lap-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
 }
 
 .lap-date {
   width: 110px;
   flex-shrink: 0;
   font-size: 0.75rem;
-  color: rgba(0, 0, 0, 0.5);
+  color: var(--ptt-faint);
 }
 
 .lap-running {

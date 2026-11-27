@@ -1,106 +1,95 @@
 <template>
-  <v-container>
-    <v-row>
-      <v-col cols="12">
-        <v-alert
-          v-model="alert.success"
-          style="width: 500px"
-          type="success"
-          closable
-          transition="scale-transition"
+  <div class="page page--narrow">
+    <AppToast :alert="alert" />
+    <header class="page-head reveal" style="--i: 0">
+      <div class="page-head__icon"><v-icon>mdi-clock-plus-outline</v-icon></div>
+      <div>
+        <div class="page-head__title">Log time</div>
+        <div class="page-head__sub">Forgot to start the timer? Add the hours here (24-hour format).</div>
+      </div>
+    </header>
+
+    <v-card class="glass form-card reveal" style="--i: 1">
+      <v-form v-model="formValid" @submit.prevent="formValid && addTime()">
+        <div class="section-label mb-3">Project</div>
+        <v-autocomplete
+          v-model="project"
+          autocomplete="off"
+          :items="projects"
+          :rules="[required('Project is required')]"
+          item-title="name"
+          item-value="_id"
+          clearable
+          prepend-inner-icon="mdi-briefcase-outline"
+          label="Choose a project*"
         >
-          {{ alert.msg }}
-        </v-alert>
-        <v-alert
-          v-model="alert.fail"
-          style="width: 500px"
-          type="error"
-          closable
-          transition="scale-transition"
-        >
-          {{ alert.msg }}
-        </v-alert>
-        <v-card class="mx-auto" style="max-width: 1000px;">
-          <v-toolbar color="grey-darken-1">
-            <v-card-title class="font-weight-regular">Add Time (24 Hours Format)</v-card-title>
-          </v-toolbar>
-          <v-form v-model="formValid" class="pa-3 pt-4">
-            <v-autocomplete
-              v-model="project"
-              autocomplete="off"
-              :items="projects"
-              :rules="[required('Project is required')]"
-              item-title="name"
-              item-value="_id"
-              single-line
-              clearable
-              variant="filled"
-              label="Project"
-            >
-              <template #item="{ props: itemProps, item }">
-                <v-list-item v-bind="itemProps">
-                  <template #append>
-                    <v-chip size="x-small" variant="tonal" :color="item.raw.category === 'employer' ? 'indigo' : 'teal'">
-                      {{ item.raw.category }}
-                    </v-chip>
-                  </template>
-                </v-list-item>
+          <template #item="{ props: itemProps, item }">
+            <v-list-item v-bind="itemProps">
+              <template #append>
+                <v-chip size="x-small" variant="tonal" :color="item.raw.category === 'employer' ? 'info' : 'success'">
+                  {{ item.raw.category }}
+                </v-chip>
               </template>
-            </v-autocomplete>
-            <v-row dense>
-              <v-col cols="12" sm="6">
-                <v-text-field
-                  v-model="startTime"
-                  autocomplete="off"
-                  :rules="[required('Start time is required'), validTime]"
-                  variant="filled"
-                  color="deep-purple"
-                  label="Start Time*"
-                  placeholder="e.g. 09:30"
-                />
-              </v-col>
-              <v-col cols="12" sm="6">
-                <v-text-field
-                  v-model="endTime"
-                  autocomplete="off"
-                  :rules="[required('End time is required'), validTime]"
-                  variant="filled"
-                  color="deep-purple"
-                  label="End Time*"
-                  placeholder="e.g. 17:00"
-                />
-              </v-col>
-            </v-row>
-            <p v-if="totalPreview" class="text-body-2 text-medium-emphasis mb-4">
-              <v-icon size="small" start>mdi-sigma</v-icon>Total: <b>{{ totalPreview }}</b>
-            </p>
-            <v-textarea
-              v-model="task"
+            </v-list-item>
+          </template>
+        </v-autocomplete>
+
+        <div class="section-label mt-2 mb-3">When</div>
+        <v-row dense>
+          <v-col cols="12" sm="6">
+            <v-text-field
+              v-model="startTime"
               autocomplete="off"
-              variant="filled"
-              label="Task"
-              rows="2"
-              auto-grow
+              :rules="[required('Start time is required'), validTime]"
+              prepend-inner-icon="mdi-clock-start"
+              label="Start time*"
+              placeholder="e.g. 09:30"
             />
+          </v-col>
+          <v-col cols="12" sm="6">
+            <v-text-field
+              v-model="endTime"
+              autocomplete="off"
+              :rules="[required('End time is required'), validTime]"
+              prepend-inner-icon="mdi-clock-end"
+              label="End time*"
+              placeholder="e.g. 17:00"
+            />
+          </v-col>
+          <v-col cols="12" sm="6">
             <DateMenuField v-model="date" label="Date" />
-            <DateMenuField v-model="endDate" label="End Date (only if it ended on a later day)" />
-          </v-form>
-          <v-divider />
-          <v-card-actions>
-            <v-btn
-              :disabled="!formValid"
-              class="text-white"
-              color="deep-purple-accent-4"
-              variant="flat"
-              @click="addTime"
-            >
-              <v-icon start>mdi-account-check</v-icon>Add
-            </v-btn>
-          </v-card-actions>
-        </v-card>
-      </v-col>
-    </v-row>
-  </v-container>
+          </v-col>
+          <v-col cols="12" sm="6">
+            <DateMenuField v-model="endDate" label="End date (if a later day)" clearable />
+          </v-col>
+        </v-row>
+
+        <v-expand-transition>
+          <div v-if="totalPreview" class="total-pill">
+            <v-icon size="18">mdi-sigma</v-icon>
+            <span>Total</span>
+            <b class="digital">{{ totalPreview }}</b>
+          </div>
+        </v-expand-transition>
+
+        <div class="section-label mt-4 mb-3">What did you work on</div>
+        <v-textarea
+          v-model="task"
+          autocomplete="off"
+          prepend-inner-icon="mdi-text"
+          label="Task"
+          rows="2"
+          auto-grow
+        />
+
+        <div class="d-flex justify-end mt-2">
+          <v-btn type="submit" size="large" class="btn-glow px-8" :disabled="!formValid">
+            <v-icon start>mdi-check</v-icon>Add time
+          </v-btn>
+        </div>
+      </v-form>
+    </v-card>
+  </div>
 </template>
 
 <script setup>
@@ -111,6 +100,7 @@ import { useUi } from '@/composables/useUi'
 import { useAlerts } from '@/composables/useAlerts'
 import { useProjects } from '@/composables/useProjects'
 import DateMenuField from './DateMenuField.vue'
+import AppToast from './AppToast.vue'
 
 const ui = useUi()
 const { alert, showSuccess, showFail } = useAlerts()
@@ -159,3 +149,35 @@ async function addTime () {
 
 onMounted(() => getProjects('active'))
 </script>
+
+<style scoped>
+.form-card {
+  padding: 28px;
+}
+
+.total-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+  padding: 10px 16px;
+  border-radius: 14px;
+  color: var(--ptt-text);
+  background: rgba(70, 214, 140, 0.1);
+  border: 1px solid rgba(70, 214, 140, 0.3);
+}
+
+.total-pill span {
+  color: var(--ptt-muted);
+}
+
+.total-pill b {
+  color: var(--ptt-green);
+}
+
+@media (max-width: 600px) {
+  .form-card {
+    padding: 20px 16px;
+  }
+}
+</style>
