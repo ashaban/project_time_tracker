@@ -5,6 +5,7 @@ const config = require('./config')
 const db = require('./db')
 const auth = require('./auth')
 const routes = require('./routes')
+const sessions = require('./sessions')
 
 if (!config.auth.secret || config.auth.secret.length < 32) {
   console.error('AUTH_SECRET is missing or shorter than 32 characters. Set it in config/local.json (auth.secret) or the AUTH_SECRET environment variable.')
@@ -18,7 +19,7 @@ app.set('trust proxy', 'loopback')
 app.disable('x-powered-by')
 app.use(express.json())
 app.use('/api/auth', auth.router)
-app.use('/api', auth.requireAuth, routes)
+app.use('/api', auth.requireAuth, sessions, routes)
 app.use(express.static(path.join(__dirname, '../gui')))
 
 app.use((err, req, res, next) => {

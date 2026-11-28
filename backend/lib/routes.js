@@ -83,6 +83,14 @@ router.post('/addAutoTime', async (req, res) => {
   if (!workData || !workData.project || !Array.isArray(workData.time)) {
     return res.status(400).json({ error: 'workData with project and time laps is required' })
   }
+  // Refuse to finish from a stale copy (e.g. paused from the desktop
+  // indicator since this page last synced): the client reloads and retries.
+  if (req.body.baseVersion !== undefined && req.body.baseVersion !== null) {
+    const { rows } = await db.query('SELECT version FROM sessions WHERE project_id = $1', [workData.project])
+    if (rows.length && rows[0].version !== Number(req.body.baseVersion)) {
+      return res.status(409).json({ error: 'This timer was changed elsewhere' })
+    }
+  }
   console.log('Adding time worked')
   for (const lap of workData.time) {
     await db.query(
@@ -159,35 +167,6 @@ router.get('/getTime', async (req, res) => {
     project: { _id: r.project_id, name: r.project_name }
   }))
   res.status(200).json(buildTimeSheet(shaped))
-})
-
-router.post('/UpdateProgress', async (req, res) => {
-  const timeData = req.body.timeData
-  if (!timeData || !timeData.project) {
-    return res.status(400).json({ error: 'timeData with a project is required' })
-  }
-  await db.query(
-    `INSERT INTO sessions (project_id, time_data) VALUES ($1, $2)
-     ON CONFLICT (project_id) DO UPDATE SET time_data = EXCLUDED.time_data`,
-    [timeData.project, JSON.stringify(timeData)]
-  )
-  res.status(200).send()
-})
-
-router.get('/getProgress', async (req, res) => {
-  const { rows } = await db.query(
-    "SELECT time_data FROM sessions ORDER BY time_data->>'timeBegan'"
-  )
-  res.status(200).json(rows.map((r) => r.time_data))
-})
-
-router.delete('/deleteProgress', async (req, res) => {
-  const { project } = req.query
-  if (!project) {
-    return res.status(400).json({ error: 'project is required' })
-  }
-  await db.query('DELETE FROM sessions WHERE project_id = $1', [project])
-  res.status(200).send()
 })
 
 module.exports = router

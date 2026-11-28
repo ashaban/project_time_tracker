@@ -71,6 +71,17 @@ function createStore () {
   let loaded = false
   let loading = null
 
+  // Sync bookkeeping. Each session carries the server `version` it was last
+  // in step with; writes send it as baseVersion and the server refuses stale
+  // ones (409). Writes per project are queued so versions stay in order.
+  const queues = new Map()
+  let inflight = 0
+  let localSeq = 0
+  let refreshing = false
+  let conflicts = 0
+  let poller = null
+  const POLL_MS = 10000
+
   function sessionFor (projectId) {
     return sessions.value.find((s) => s.data.project === projectId) || null
   }
@@ -96,9 +107,11 @@ function createStore () {
   }
 
   function stopTickerIfIdle () {
-    if (ticker && !sessions.value.some((s) => s.data.running)) {
-      clearInterval(ticker)
-      ticker = null
+    if (!sessions.value.some((s) => s.data.running)) {
+      if (ticker) {
+        clearInterval(ticker)
+        ticker = null
+      }
       const f = focused.value
       document.title = f ? '❚❚ ' + f.data.worked.split('.')[0] : DEFAULT_TITLE
     }
@@ -111,9 +124,9 @@ function createStore () {
       try {
         return await fn()
       } catch (err) {
-        // Signed out: the api interceptor already sends the user to the login
-        // page, and retrying cannot succeed.
-        if (err.response && err.response.status === 401) {
+        // Client errors (signed out, stale copy, bad request) cannot succeed
+        // on retry; the 401 interceptor and the 409 handler deal with them.
+        if (err.response && err.response.status < 500) {
           throw err
         }
         if (attempt === 3) {
@@ -127,12 +140,48 @@ function createStore () {
     }
   }
 
+  // Runs `job` after any earlier write for the same project has finished
+  function enqueue (projectId, job) {
+    localSeq++
+    inflight++
+    const next = (queues.get(projectId) || Promise.resolve()).then(job).catch(() => {})
+    queues.set(projectId, next)
+    next.finally(() => {
+      inflight--
+      if (queues.get(projectId) === next) {
+        queues.delete(projectId)
+      }
+    })
+    return next
+  }
+
   function updateProgress (s) {
-    requestWithRetry(() => api.post('/UpdateProgress', { timeData: s.data })).catch(() => {})
+    return enqueue(s.data.project, async () => {
+      if (sessionFor(s.data.project) !== s) {
+        return // finished or reset meanwhile
+      }
+      try {
+        const res = await requestWithRetry(() =>
+          api.post('/UpdateProgress', { timeData: s.data, baseVersion: s.version })
+        )
+        s.version = res.data.version
+      } catch (err) {
+        if (err.response && err.response.status === 409) {
+          // Changed elsewhere (another tab, the desktop indicator): take the
+          // server's copy instead of overwriting it.
+          conflicts++
+          await refresh(true)
+          return
+        }
+        throw err
+      }
+    })
   }
 
   function deleteProgress (projectId) {
-    requestWithRetry(() => api.delete('/deleteProgress', { params: { project: projectId } })).catch(() => {})
+    return enqueue(projectId, () =>
+      requestWithRetry(() => api.delete('/deleteProgress', { params: { project: projectId } }))
+    )
   }
 
   // Task/project edits made mid-session are persisted after a short pause in
@@ -142,6 +191,7 @@ function createStore () {
     saveTimers.set(
       s.data.project,
       setTimeout(() => {
+        saveTimers.delete(s.data.project)
         if (sessionFor(s.data.project)) {
           updateProgress(s)
         }
@@ -150,31 +200,123 @@ function createStore () {
   }
 
   function hydrate (d) {
-    return reactive({
-      data: { ...d, time: d.time || [] },
-      timeBeganD: new Date(d.timeBegan),
-      timeStoppedD: d.timeStopped ? new Date(d.timeStopped) : null,
-      stoppedDuration: d.stoppedDuration || 0
-    })
+    const { _version, ...data } = d
+    const s = {
+      data: { ...data, time: data.time || [] },
+      timeBeganD: new Date(data.timeBegan),
+      timeStoppedD: data.timeStopped ? new Date(data.timeStopped) : null,
+      stoppedDuration: Number(data.stoppedDuration) || 0,
+      version: _version || 0
+    }
+    if (!s.data.running && s.timeStoppedD) {
+      // frozen elapsed time for display
+      s.data.worked = formatElapsed(s.timeStoppedD - s.timeBeganD - s.stoppedDuration)
+    }
+    return reactive(s)
+  }
+
+  function afterSync () {
+    if (!focusedProject.value || !sessionFor(focusedProject.value)) {
+      const first = sessions.value.find((s) => s.data.running) || sessions.value[0]
+      focusedProject.value = first ? first.data.project : ''
+    }
+    if (sessions.value.some((s) => s.data.running)) {
+      ensureTicker()
+    } else {
+      stopTickerIfIdle()
+    }
   }
 
   async function loadSessions () {
     const response = await api.get('/getProgress')
     const list = Array.isArray(response.data) ? response.data : []
     sessions.value = list.filter((d) => d.timeBegan).map(hydrate)
-    const first = sessions.value.find((s) => s.data.running) || sessions.value[0]
-    focusedProject.value = first ? first.data.project : ''
-    if (sessions.value.some((s) => s.data.running)) {
-      ensureTicker()
-    } else {
-      // Paused sessions: compute the frozen elapsed time once for display
-      for (const s of sessions.value) {
-        if (s.timeStoppedD) {
-          s.data.worked = formatElapsed(s.timeStoppedD - s.timeBeganD - s.stoppedDuration)
-        }
+    focusedProject.value = ''
+    afterSync()
+    loaded = true
+    startPolling()
+  }
+
+  // Brings in changes made elsewhere. Skipped while local writes or typed
+  // edits are pending (they win and are sent first), unless `force` — used
+  // after a 409, when the server's copy must be taken.
+  async function refresh (force = false) {
+    if (!loaded || refreshing) {
+      return
+    }
+    if (!force && (inflight > 0 || saveTimers.size > 0)) {
+      return
+    }
+    refreshing = true
+    const seq = localSeq
+    try {
+      const response = await api.get('/getProgress')
+      if (!force && (seq !== localSeq || inflight > 0 || saveTimers.size > 0)) {
+        return // something changed locally meanwhile; try next time
+      }
+      merge(Array.isArray(response.data) ? response.data : [])
+    } catch {
+      // offline: keep the local copy, retry on the next poll
+    } finally {
+      refreshing = false
+    }
+  }
+
+  function merge (list) {
+    const server = list.filter((d) => d.timeBegan)
+    const byProject = new Map(server.map((d) => [d.project, d]))
+    for (const s of [...sessions.value]) {
+      if (!byProject.has(s.data.project) && s.version > 0) {
+        remove(s) // finished or reset elsewhere
       }
     }
-    loaded = true
+    for (const d of server) {
+      const local = sessionFor(d.project)
+      if (!local) {
+        sessions.value.push(hydrate(d))
+        continue
+      }
+      if (local.version === (d._version || 0)) {
+        continue
+      }
+      const fresh = hydrate(d)
+      const typing = saveTimers.has(d.project) ? local.data.tasks : null
+      Object.assign(local.data, fresh.data)
+      if (typing !== null) {
+        local.data.tasks = typing
+      }
+      local.timeBeganD = fresh.timeBeganD
+      local.timeStoppedD = fresh.timeStoppedD
+      local.stoppedDuration = fresh.stoppedDuration
+      local.version = fresh.version
+    }
+    afterSync()
+  }
+
+  function onVisible () {
+    if (!document.hidden) {
+      refresh()
+    }
+  }
+
+  function startPolling () {
+    if (poller) {
+      return
+    }
+    poller = setInterval(() => {
+      if (!document.hidden) {
+        refresh()
+      }
+    }, POLL_MS)
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+  }
+
+  function stopPolling () {
+    clearInterval(poller)
+    poller = null
+    document.removeEventListener('visibilitychange', onVisible)
+    window.removeEventListener('focus', onVisible)
   }
 
   // Loads the server's sessions once per sign-in; later callers share the
@@ -213,7 +355,8 @@ function createStore () {
       },
       timeBeganD: now,
       timeStoppedD: null,
-      stoppedDuration: 0
+      stoppedDuration: 0,
+      version: 0
     })
     sessions.value.push(s)
     focusedProject.value = projectId
@@ -309,31 +452,59 @@ function createStore () {
   }
 
   // Stops the session and saves its laps; the server drops the session row as
-  // part of /addAutoTime. Throws on failure, leaving the session intact.
+  // part of /addAutoTime. Throws on failure, leaving the session intact. If
+  // the timer changed elsewhere since this page last synced, the server
+  // refuses (409); the fresh copy is loaded and err.stale is set.
   async function finish (s) {
+    const conflictsBefore = conflicts
     pause(s)
-    await api.post('/addAutoTime', {
-      workData: {
-        project: s.data.project,
-        time: s.data.time,
-        task: s.data.tasks
+    clearTimeout(saveTimers.get(s.data.project))
+    saveTimers.delete(s.data.project)
+    await updateProgress(s) // pause + latest task text, in order
+    if (conflicts !== conflictsBefore || sessionFor(s.data.project) !== s || s.data.running) {
+      const err = new Error('stale')
+      err.stale = true
+      throw err
+    }
+    try {
+      await api.post('/addAutoTime', {
+        workData: {
+          project: s.data.project,
+          time: s.data.time,
+          task: s.data.tasks
+        },
+        baseVersion: s.version
+      })
+    } catch (err) {
+      if (err.response && err.response.status === 409) {
+        await refresh(true)
+        err.stale = true
       }
-    })
+      throw err
+    }
     remove(s)
   }
 
-  // Saves anything pending, then forgets every session (used on sign-out,
-  // while the session cookie is still valid).
+  // Saves typed edits that are still pending, then forgets every session
+  // (used on sign-out, while the session cookie is still valid).
   async function clearAll () {
+    stopPolling()
     if (ticker) {
       clearInterval(ticker)
       ticker = null
     }
+    const pending = [...saveTimers.keys()]
     for (const timer of saveTimers.values()) {
       clearTimeout(timer)
     }
     saveTimers.clear()
-    await Promise.allSettled(sessions.value.map((s) => api.post('/UpdateProgress', { timeData: s.data })))
+    for (const project of pending) {
+      const s = sessionFor(project)
+      if (s) {
+        updateProgress(s)
+      }
+    }
+    await Promise.allSettled([...queues.values()])
     sessions.value = []
     focusedProject.value = ''
     loaded = false
@@ -348,6 +519,7 @@ function createStore () {
     sessionFor,
     loadSessions,
     ensureLoaded,
+    refresh,
     startSession,
     setStartTime,
     resume,

@@ -484,8 +484,10 @@ async function saveTime () {
       project.value = ''
     }
     showSuccess('Time added successfully')
-  } catch {
-    showFail('This Time was not added, something went wrong')
+  } catch (err) {
+    showFail(err && err.stale
+      ? 'This timer was changed in another window or from the top bar. It has been refreshed; check it and press Finish again.'
+      : 'This Time was not added, something went wrong')
   } finally {
     ui.dynamicProgress = false
   }

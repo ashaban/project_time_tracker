@@ -51,3 +51,8 @@ CREATE TABLE IF NOT EXISTS users (
   username      TEXT PRIMARY KEY,
   password_hash TEXT NOT NULL
 );
+
+-- Bumped on every write to a session; lets clients detect stale copies
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS version INTEGER NOT NULL DEFAULT 0;
+-- Sessions saved before versioning start at 1 (0 means "not created yet")
+UPDATE sessions SET version = 1 WHERE version = 0;
