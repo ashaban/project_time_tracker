@@ -42,16 +42,18 @@
         >
           <svg viewBox="0 0 56 56" class="ring__svg">
             <circle cx="28" cy="28" r="24" class="ring__track" />
-            <circle
-              cx="28" cy="28" r="24" class="ring__arc"
-              :stroke-dasharray="RING"
-              :stroke-dashoffset="ringOffset"
-              transform="rotate(-90 28 28)"
-            />
-            <circle
-              v-if="primary.data.running"
-              :cx="tipX" :cy="tipY" r="3" class="ring__tip"
-            />
+            <!-- the sweep is a CSS animation; JS only sets where it starts -->
+            <g transform="rotate(-90 28 28)">
+              <circle
+                :key="sweepKey"
+                cx="28" cy="28" r="24" class="ring__arc"
+                :class="{ 'ring--stopped': !primary.data.running }"
+                :style="sweepStyle"
+              />
+            </g>
+            <g :key="sweepKey" class="ring__tipg" :class="{ 'ring--stopped': !primary.data.running }" :style="sweepStyle">
+              <circle v-if="primary.data.running" cx="28" cy="4" r="3" class="ring__tip" />
+            </g>
           </svg>
           <v-icon class="ring__icon" size="22">{{ primary.data.running ? 'mdi-pause' : 'mdi-play' }}</v-icon>
         </button>
@@ -101,8 +103,6 @@ import { useProjects } from '@/composables/useProjects'
 
 // Floating mini-timer shown on every page except Track while any session is
 // running or paused. Pause/resume here drives the same shared sessions.
-
-const RING = 2 * Math.PI * 24
 
 const route = useRoute()
 const { auth } = useAuth()
@@ -154,15 +154,24 @@ const parts = computed(() => {
   return { h, m, s: sec }
 })
 
-// Ring sweeps once a minute, smoothly (the worked string carries ms)
-const secondsFrac = computed(() => {
-  const [clock, ms] = (primary.value.data.worked || '00:00:00.000').split('.')
-  const sec = Number(clock.split(':')[2]) || 0
-  return (sec + (Number(ms) || 0) / 1000) / 60
+// The ring is a 60s CSS animation started part-way through (negative delay).
+// It is (re)started only when the timer's state changes, from the exact
+// elapsed time, so it needs no per-tick updates and never drifts.
+const sweepKey = computed(() => {
+  const p = primary.value
+  return p ? [p.data.project, p.data.running, p.stoppedDuration, +p.timeBeganD, +(p.timeStoppedD || 0)].join('|') : ''
 })
-const ringOffset = computed(() => RING * (1 - secondsFrac.value))
-const tipX = computed(() => 28 + 24 * Math.sin(secondsFrac.value * 2 * Math.PI))
-const tipY = computed(() => 28 - 24 * Math.cos(secondsFrac.value * 2 * Math.PI))
+const sweepDelay = ref('0s')
+watch(sweepKey, () => {
+  const p = primary.value
+  if (!p) {
+    return
+  }
+  const until = p.data.running ? Date.now() : (p.timeStoppedD ? +p.timeStoppedD : Date.now())
+  const ms = Math.max(0, until - p.timeBeganD - p.stoppedDuration)
+  sweepDelay.value = `-${((ms / 1000) % 60).toFixed(3)}s`
+}, { immediate: true })
+const sweepStyle = computed(() => ({ animationDelay: sweepDelay.value }))
 
 function toggle (s) {
   if (s.data.running) {
@@ -274,6 +283,8 @@ function focus (s) {
 }
 
 .ring__arc {
+  stroke-dasharray: 150.8;
+  animation: ring-sweep 60s linear infinite;
   fill: none;
   stroke: var(--ptt-green);
   stroke-width: 3;
@@ -284,6 +295,24 @@ function focus (s) {
 .dock--paused .ring__arc {
   stroke: var(--ptt-amber);
   filter: drop-shadow(0 0 4px rgba(255, 194, 71, 0.6));
+}
+
+.ring__tipg {
+  transform-origin: 28px 28px;
+  animation: ring-spin 60s linear infinite;
+}
+
+.ring--stopped {
+  animation-play-state: paused;
+}
+
+@keyframes ring-sweep {
+  from { stroke-dashoffset: 150.8; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes ring-spin {
+  to { transform: rotate(360deg); }
 }
 
 .ring__tip {

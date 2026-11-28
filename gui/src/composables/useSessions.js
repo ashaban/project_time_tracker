@@ -80,7 +80,18 @@ function createStore () {
   let refreshing = false
   let conflicts = 0
   let poller = null
-  const POLL_MS = 10000
+  let polling = false
+  // Re-read the server often while a timer exists (it may be paused or
+  // resumed from elsewhere), rarely when there is nothing to track.
+  const POLL_ACTIVE_MS = 10000
+  const POLL_IDLE_MS = 60000
+
+  // 20 ticks/s only while the Track page shows hundredths on its dial;
+  // once a second everywhere else (saves battery).
+  const FAST_TICK_MS = 50
+  const SLOW_TICK_MS = 1000
+  let fastTicks = 0
+  let tickMs = 0
 
   function sessionFor (projectId) {
     return sessions.value.find((s) => s.data.project === projectId) || null
@@ -96,13 +107,33 @@ function createStore () {
     }
     const f = focused.value
     if (f && f.data.running) {
-      document.title = '● ' + f.data.worked.split('.')[0]
+      setTitle('● ' + f.data.worked.split('.')[0])
+    }
+  }
+
+  // Only touch the tab title when its text actually changes
+  function setTitle (text) {
+    if (document.title !== text) {
+      document.title = text
     }
   }
 
   function ensureTicker () {
-    if (!ticker) {
-      ticker = setInterval(tick, 50)
+    const want = fastTicks > 0 ? FAST_TICK_MS : SLOW_TICK_MS
+    if (ticker && tickMs === want) {
+      return
+    }
+    clearInterval(ticker)
+    tickMs = want
+    tick()
+    ticker = setInterval(tick, want)
+  }
+
+  // The Track page calls useFastTicks(true) on mount and (false) on unmount
+  function useFastTicks (on) {
+    fastTicks = Math.max(0, fastTicks + (on ? 1 : -1))
+    if (ticker) {
+      ensureTicker()
     }
   }
 
@@ -113,7 +144,7 @@ function createStore () {
         ticker = null
       }
       const f = focused.value
-      document.title = f ? '❚❚ ' + f.data.worked.split('.')[0] : DEFAULT_TITLE
+      setTitle(f ? '❚❚ ' + f.data.worked.split('.')[0] : DEFAULT_TITLE)
     }
   }
 
@@ -299,21 +330,31 @@ function createStore () {
     }
   }
 
+  function scheduleNextPoll () {
+    clearTimeout(poller)
+    poller = setTimeout(async () => {
+      if (!document.hidden) {
+        await refresh()
+      }
+      if (polling) {
+        scheduleNextPoll()
+      }
+    }, sessions.value.length ? POLL_ACTIVE_MS : POLL_IDLE_MS)
+  }
+
   function startPolling () {
-    if (poller) {
+    if (polling) {
       return
     }
-    poller = setInterval(() => {
-      if (!document.hidden) {
-        refresh()
-      }
-    }, POLL_MS)
+    polling = true
+    scheduleNextPoll()
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('focus', onVisible)
   }
 
   function stopPolling () {
-    clearInterval(poller)
+    polling = false
+    clearTimeout(poller)
     poller = null
     document.removeEventListener('visibilitychange', onVisible)
     window.removeEventListener('focus', onVisible)
@@ -361,6 +402,9 @@ function createStore () {
     sessions.value.push(s)
     focusedProject.value = projectId
     ensureTicker()
+    if (polling) {
+      scheduleNextPoll() // switch to the active polling rate now
+    }
     updateProgress(s)
     return s
   }
@@ -520,6 +564,7 @@ function createStore () {
     loadSessions,
     ensureLoaded,
     refresh,
+    useFastTicks,
     startSession,
     setStartTime,
     resume,

@@ -29,11 +29,12 @@ import gi
 
 gi.require_version('Gtk', '3.0')
 gi.require_version('AppIndicator3', '0.1')
-from gi.repository import AppIndicator3, GLib, Gtk  # noqa: E402
+from gi.repository import AppIndicator3, Gio, GLib, Gtk  # noqa: E402
 
 APP_ID = 'ptt-indicator'
 DEFAULT_SERVER = 'https://ptt.allyshaban.com'
-POLL_SECONDS = 15          # how often the session list is re-read
+POLL_ACTIVE = 15           # seconds between polls while a timer exists
+POLL_IDLE = 60             # ... and while there is nothing to track
 PROJECTS_EVERY = 20        # re-read project names every N polls
 NAME_CHARS = 22            # project name length shown in the top bar
 
@@ -203,6 +204,8 @@ class Indicator:
         self.lead_project = None  # the timer shown in the top bar (sticky)
         self.shown_projects = []
         self.note = None          # (message, until) shown in place of the status
+        self.poll_source = None
+        self.suspended = False    # screen locked or system asleep: no polling
 
         self.ind = AppIndicator3.Indicator.new(
             APP_ID, 'ptt-idle', AppIndicator3.IndicatorCategory.APPLICATION_STATUS)
@@ -236,7 +239,8 @@ class Indicator:
         self.render()
         self.poll_async()
         GLib.timeout_add_seconds(1, self.on_tick)
-        GLib.timeout_add_seconds(POLL_SECONDS, self.on_poll_timer)
+        self.schedule_poll()
+        self.watch_lock_and_sleep()
         if not self.api.cookie:
             GLib.idle_add(self.ask_login)
 
@@ -248,9 +252,49 @@ class Indicator:
 
     # ---- polling (network off the UI thread) ----
 
+    def schedule_poll(self):
+        if self.poll_source:
+            GLib.source_remove(self.poll_source)
+        delay = POLL_ACTIVE if self.sessions else POLL_IDLE
+        self.poll_source = GLib.timeout_add_seconds(delay, self.on_poll_timer)
+
     def on_poll_timer(self):
-        self.poll_async()
-        return True
+        self.poll_source = None
+        if not self.suspended:
+            self.poll_async()
+        self.schedule_poll()
+        return False
+
+    # ---- pause while the screen is locked or the laptop sleeps ----
+
+    def watch_lock_and_sleep(self):
+        try:
+            session = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            session.signal_subscribe(None, 'org.gnome.ScreenSaver', 'ActiveChanged',
+                                     '/org/gnome/ScreenSaver', None, Gio.DBusSignalFlags.NONE,
+                                     self.on_lock_signal)
+        except GLib.Error:
+            pass
+        try:
+            system = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+            system.signal_subscribe('org.freedesktop.login1', 'org.freedesktop.login1.Manager',
+                                    'PrepareForSleep', '/org/freedesktop/login1', None,
+                                    Gio.DBusSignalFlags.NONE, self.on_lock_signal)
+        except GLib.Error:
+            pass
+
+    def on_lock_signal(self, _conn, _sender, _path, _iface, _signal, params):
+        self.set_suspended(bool(params.unpack()[0]))
+
+    def set_suspended(self, suspended):
+        if suspended == self.suspended:
+            return
+        self.suspended = suspended
+        if not suspended:
+            # unlocked / woke up: catch up at once
+            self.poll_async()
+            self.schedule_poll()
+            self.render()
 
     def poll_async(self):
         if self.poll_lock.locked():
@@ -279,6 +323,7 @@ class Indicator:
             GLib.idle_add(self._apply, *result)
 
     def _apply(self, state, sessions, names, error):
+        had_sessions = bool(self.sessions)
         was_signed_out = self.state == 'signed_out'
         self.state = state
         self.error = error
@@ -292,6 +337,8 @@ class Indicator:
             write_cookie(None)
         self.rebuild_session_items()
         self.render()
+        if bool(self.sessions) != had_sessions:
+            self.schedule_poll()  # switch between active and idle polling
         return False
 
     # ---- rendering ----
@@ -343,7 +390,8 @@ class Indicator:
         self.sep_sessions.set_visible(bool(self.session_items))
 
     def on_tick(self):
-        self.render()
+        if not self.suspended:  # nobody can see the top bar
+            self.render()
         return True
 
     def render(self):

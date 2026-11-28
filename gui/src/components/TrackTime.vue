@@ -254,7 +254,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useUi } from '@/composables/useUi'
 import { useAlerts } from '@/composables/useAlerts'
 import { useProjects } from '@/composables/useProjects'
@@ -272,6 +272,7 @@ const {
   runningCount,
   sessionFor,
   ensureLoaded,
+  useFastTicks,
   startSession,
   setStartTime,
   resume,
@@ -492,6 +493,10 @@ async function saveTime () {
     ui.dynamicProgress = false
   }
 }
+
+// The dial shows hundredths: tick fast only while this page is open
+useFastTicks(true)
+onUnmounted(() => useFastTicks(false))
 
 onMounted(async () => {
   getProjects('active')
