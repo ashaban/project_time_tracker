@@ -71,7 +71,7 @@
       <div class="login-card-wrap reveal" style="--i: 1">
       <div class="login-card glass" :class="{ shake }" @animationend="shake = false">
         <div class="login-card__brand">
-          <BrandMark :size="44" />
+          <BrandMark :size="44" animated />
         </div>
         <h2 class="login-card__title">Welcome back</h2>
         <p class="login-card__sub">Sign in to pick up where you left off.</p>

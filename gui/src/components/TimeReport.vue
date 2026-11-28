@@ -635,7 +635,8 @@ onMounted(() => {
   inset: 0;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
   transform: translateX(-100%);
-  animation: sheen 2.4s ease-in-out infinite;
+  will-change: transform;
+  animation: sheen 2.4s ease-in-out 3;
 }
 
 @keyframes sheen {

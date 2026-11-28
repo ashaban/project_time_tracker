@@ -29,7 +29,7 @@
         </v-col>
         <v-col cols="12" sm="4" class="d-flex justify-sm-end">
           <v-chip :color="statusMeta[status].color" variant="tonal" size="large" class="status-chip">
-            <span v-if="status === 'running'" class="pulse-dot mr-2" />
+            <span v-if="status === 'running'" class="pulse-dot ping mr-2" />
             <v-icon v-else start size="small">
               {{ status === 'paused' ? 'mdi-pause' : 'mdi-timer-outline' }}
             </v-icon>
@@ -199,7 +199,7 @@
             @click="focusSession(s)"
             @keydown.enter="focusSession(s)"
           >
-            <span class="strip-dot" :class="s.data.running ? 'strip-dot--running' : 'strip-dot--paused'" />
+            <span class="strip-dot" :class="s.data.running ? 'strip-dot--running ping' : 'strip-dot--paused'" />
             <span class="strip-name">{{ nameOf(s.data.project) }}</span>
             <span class="strip-time digital">{{ (s.data.worked || '00:00:00.000').split('.')[0] }}</span>
             <v-btn
@@ -511,7 +511,6 @@ onMounted(async () => {
 <style scoped>
 .hero {
   position: relative;
-  overflow: hidden;
   background: linear-gradient(160deg, rgba(36, 32, 56, 0.92) 0%, rgba(18, 16, 28, 0.94) 100%);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -529,15 +528,34 @@ onMounted(async () => {
 .hero::before {
   content: '';
   position: absolute;
-  left: 50%;
-  top: 46%;
-  width: 420px;
-  height: 420px;
-  margin: -210px 0 0 -210px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(139, 108, 255, 0.22), transparent 65%);
-  transition: background 0.6s ease;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(circle 195px at 50% 46%, rgba(139, 108, 255, 0.22), transparent);
   pointer-events: none;
+}
+
+/* The running glow is drawn once on this layer and only its opacity is
+   animated (GPU-composited, no repaint), instead of animating box-shadow. */
+.hero::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 0 0 1px rgba(70, 214, 140, 0.3), 0 18px 70px rgba(70, 214, 140, 0.32);
+  will-change: opacity;
+  transition: opacity 0.5s ease;
+}
+
+.hero--running::after {
+  animation: glow-breathe 3.2s ease-in-out infinite;
+}
+
+@keyframes glow-breathe {
+  0%,
+  100% { opacity: 0.35; }
+  50% { opacity: 1; }
 }
 
 .hero > * {
@@ -546,11 +564,10 @@ onMounted(async () => {
 
 .hero--running {
   border-color: rgba(70, 214, 140, 0.4);
-  animation: breathe-green 3.2s ease-in-out infinite;
 }
 
 .hero--running::before {
-  background: radial-gradient(circle, rgba(70, 214, 140, 0.2), transparent 65%);
+  background: radial-gradient(circle 195px at 50% 46%, rgba(70, 214, 140, 0.2), transparent);
 }
 
 .hero--paused {
@@ -559,20 +576,12 @@ onMounted(async () => {
 }
 
 .hero--paused::before {
-  background: radial-gradient(circle, rgba(255, 194, 71, 0.14), transparent 65%);
+  background: radial-gradient(circle 195px at 50% 46%, rgba(255, 194, 71, 0.14), transparent);
 }
 
 .hero--paused .dial {
+  will-change: opacity;
   animation: paused-blink 2.4s ease-in-out infinite;
-}
-
-@keyframes breathe-green {
-  0%, 100% {
-    box-shadow: 0 0 0 1px rgba(70, 214, 140, 0.12), 0 18px 50px rgba(70, 214, 140, 0.14);
-  }
-  50% {
-    box-shadow: 0 0 0 1px rgba(70, 214, 140, 0.3), 0 18px 70px rgba(70, 214, 140, 0.3);
-  }
 }
 
 @keyframes paused-blink {
@@ -659,19 +668,6 @@ onMounted(async () => {
   border-radius: 50%;
   background: #4caf50;
   display: inline-block;
-  animation: pulse 1.6s ease-out infinite;
-}
-
-@keyframes pulse {
-  0% {
-    box-shadow: 0 0 0 0 rgba(76, 175, 80, 0.6);
-  }
-  70% {
-    box-shadow: 0 0 0 8px rgba(76, 175, 80, 0);
-  }
-  100% {
-    box-shadow: 0 0 0 0 rgba(76, 175, 80, 0);
-  }
 }
 
 .strip {
@@ -712,7 +708,6 @@ onMounted(async () => {
 
 .strip-dot--running {
   background: #46d68c;
-  animation: pulse 1.6s ease-out infinite;
 }
 
 .strip-dot--paused {

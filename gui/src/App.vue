@@ -1,6 +1,6 @@
 <template>
   <v-app>
-    <div class="aurora" aria-hidden="true"><span /><span /><span /></div>
+    <div class="aurora" :class="{ 'aurora--still': auroraStill }" aria-hidden="true"><span /><span /><span /></div>
 
     <v-app-bar v-if="auth.user" flat height="68" class="topbar">
       <div class="topbar__inner">
@@ -23,7 +23,7 @@
             <span
               v-if="item.name === 'TrackTime' && sessions.length"
               class="nav__live"
-              :class="{ 'nav__live--paused': !runningCount }"
+              :class="runningCount ? 'ping' : 'nav__live--paused'"
               :title="runningCount ? `${runningCount} timer${runningCount > 1 ? 's' : ''} running` : 'Timer paused'"
             />
           </router-link>
@@ -126,6 +126,18 @@ const router = useRouter()
 const { auth, logout } = useAuth()
 const { sessions, runningCount, clearAll } = useSessions()
 
+// The drifting background freezes while a timer runs (the tab may stay open
+// for hours) or while the laptop is on battery.
+const onBattery = ref(false)
+const auroraStill = computed(() => runningCount.value > 0 || onBattery.value)
+if (navigator.getBattery) {
+  navigator.getBattery().then((battery) => {
+    const update = () => { onBattery.value = !battery.charging }
+    update()
+    battery.addEventListener('chargingchange', update)
+  }).catch(() => {})
+}
+
 const drawer = ref(false)
 
 // Tab icon gets a green dot while any timer runs
@@ -226,19 +238,12 @@ async function signOut () {
   border-radius: 50%;
   margin-left: 2px;
   background: var(--ptt-green);
-  animation: nav-live 1.6s ease-out infinite;
 }
 
 .nav__live--paused {
   background: var(--ptt-amber);
-  animation: none;
 }
 
-@keyframes nav-live {
-  0% { box-shadow: 0 0 0 0 rgba(70, 214, 140, 0.7); }
-  70% { box-shadow: 0 0 0 6px rgba(70, 214, 140, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(70, 214, 140, 0); }
-}
 
 .nav__link--active:hover {
   color: #fff;

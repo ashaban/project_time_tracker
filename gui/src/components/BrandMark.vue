@@ -1,5 +1,5 @@
 <template>
-  <svg class="brand-mark" :width="size" :height="size" viewBox="0 0 48 48" aria-hidden="true">
+  <svg class="brand-mark" :class="{ 'brand-mark--animated': animated }" :width="size" :height="size" viewBox="0 0 48 48" aria-hidden="true">
     <defs>
       <linearGradient id="bm-grad" x1="0" y1="0" x2="1" y2="1">
         <stop offset="0%" stop-color="#b18cff" />
@@ -11,7 +11,7 @@
     <circle cx="24" cy="27" r="17" fill="none" stroke="url(#bm-grad)" stroke-width="4" />
     <circle
       cx="24" cy="27" r="11" fill="none" stroke="#46d68c" stroke-width="3"
-      stroke-linecap="round" stroke-dasharray="69.1" class="brand-mark__arc"
+      stroke-linecap="round" stroke-dasharray="69.1" stroke-dashoffset="20" class="brand-mark__arc"
       transform="rotate(-90 24 27)"
     />
     <g class="brand-mark__hand">
@@ -22,8 +22,11 @@
 </template>
 
 <script setup>
+// Static by default (it sits in the app bar all day); `animated` spins the
+// hand, used only on the short-lived login screen.
 defineProps({
-  size: { type: [Number, String], default: 34 }
+  size: { type: [Number, String], default: 34 },
+  animated: { type: Boolean, default: false }
 })
 </script>
 
@@ -35,10 +38,14 @@ defineProps({
 
 .brand-mark__hand {
   transform-origin: 24px 27px;
+  transform: rotate(40deg);
+}
+
+.brand-mark--animated .brand-mark__hand {
   animation: bm-spin 6s linear infinite;
 }
 
-.brand-mark__arc {
+.brand-mark--animated .brand-mark__arc {
   animation: bm-arc 6s linear infinite;
 }
 

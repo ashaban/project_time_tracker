@@ -18,7 +18,7 @@
             @click="focus(s)"
             @keydown.enter="focus(s)"
           >
-            <span class="dock__dot" :class="s.data.running ? 'dock__dot--run' : 'dock__dot--pause'" />
+            <span class="dock__dot" :class="s.data.running ? 'dock__dot--run ping' : 'dock__dot--pause'" />
             <span class="dock__row-name">{{ nameOf(s.data.project) }}</span>
             <span class="dock__row-time digital">{{ hms(s) }}</span>
             <v-btn
@@ -42,17 +42,16 @@
         >
           <svg viewBox="0 0 56 56" class="ring__svg">
             <circle cx="28" cy="28" r="24" class="ring__track" />
-            <!-- the sweep is a CSS animation; JS only sets where it starts -->
-            <g transform="rotate(-90 28 28)">
-              <circle
-                :key="sweepKey"
-                cx="28" cy="28" r="24" class="ring__arc"
-                :class="{ 'ring--stopped': !primary.data.running }"
-                :style="sweepStyle"
-              />
-            </g>
-            <g :key="sweepKey" class="ring__tipg" :class="{ 'ring--stopped': !primary.data.running }" :style="sweepStyle">
-              <circle v-if="primary.data.running" cx="28" cy="4" r="3" class="ring__tip" />
+            <!-- steps once a second, like a quartz seconds hand: one small
+                 repaint per second instead of a 60 fps animation -->
+            <circle
+              cx="28" cy="28" r="24" class="ring__arc"
+              :stroke-dasharray="RING"
+              :stroke-dashoffset="RING * (1 - sec / 60)"
+              transform="rotate(-90 28 28)"
+            />
+            <g v-if="primary.data.running" :transform="`rotate(${sec * 6} 28 28)`">
+              <circle cx="28" cy="4" r="3" class="ring__tip" />
             </g>
           </svg>
           <v-icon class="ring__icon" size="22">{{ primary.data.running ? 'mdi-pause' : 'mdi-play' }}</v-icon>
@@ -60,7 +59,7 @@
 
         <router-link :to="{ name: 'TrackTime' }" class="dock__body" title="Open the timer">
           <div class="dock__label">
-            <span class="dock__dot" :class="primary.data.running ? 'dock__dot--run' : 'dock__dot--pause'" />
+            <span class="dock__dot" :class="primary.data.running ? 'dock__dot--run ping' : 'dock__dot--pause'" />
             <span class="dock__state">{{ primary.data.running ? 'Tracking' : 'Paused' }}</span>
             <span class="dock__name">{{ nameOf(primary.data.project) }}</span>
           </div>
@@ -154,24 +153,9 @@ const parts = computed(() => {
   return { h, m, s: sec }
 })
 
-// The ring is a 60s CSS animation started part-way through (negative delay).
-// It is (re)started only when the timer's state changes, from the exact
-// elapsed time, so it needs no per-tick updates and never drifts.
-const sweepKey = computed(() => {
-  const p = primary.value
-  return p ? [p.data.project, p.data.running, p.stoppedDuration, +p.timeBeganD, +(p.timeStoppedD || 0)].join('|') : ''
-})
-const sweepDelay = ref('0s')
-watch(sweepKey, () => {
-  const p = primary.value
-  if (!p) {
-    return
-  }
-  const until = p.data.running ? Date.now() : (p.timeStoppedD ? +p.timeStoppedD : Date.now())
-  const ms = Math.max(0, until - p.timeBeganD - p.stoppedDuration)
-  sweepDelay.value = `-${((ms / 1000) % 60).toFixed(3)}s`
-}, { immediate: true })
-const sweepStyle = computed(() => ({ animationDelay: sweepDelay.value }))
+// Seconds of the current minute, for the ring (updates once a second)
+const RING = 2 * Math.PI * 24
+const sec = computed(() => Number(parts.value.s) || 0)
 
 function toggle (s) {
   if (s.data.running) {
@@ -197,8 +181,7 @@ function focus (s) {
   max-width: calc(100vw - 24px);
   border-radius: 22px;
   padding: 10px;
-  overflow: hidden;
-  transition: border-color 0.5s ease, box-shadow 0.5s ease;
+  transition: border-color 0.5s ease;
 }
 
 .dock::before {
@@ -206,6 +189,7 @@ function focus (s) {
   content: '';
   position: absolute;
   inset: 0;
+  border-radius: inherit;
   pointer-events: none;
   background: radial-gradient(120% 140% at 0% 100%, rgba(70, 214, 140, 0.16), transparent 60%);
   transition: opacity 0.5s ease;
@@ -219,8 +203,24 @@ function focus (s) {
   position: relative;
 }
 
+/* Running glow: drawn once on its own layer; only opacity is animated
+   (GPU-composited, no repaint). */
+.dock::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  box-shadow: 0 0 26px 2px rgba(70, 214, 140, 0.22);
+  will-change: opacity;
+}
+
 .dock--running {
   border-color: rgba(70, 214, 140, 0.35);
+}
+
+.dock--running::after {
   animation: dock-breathe 3.2s ease-in-out infinite;
 }
 
@@ -229,12 +229,9 @@ function focus (s) {
 }
 
 @keyframes dock-breathe {
-  0%, 100% {
-    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 0 0 rgba(70, 214, 140, 0);
-  }
-  50% {
-    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45), 0 0 26px 2px rgba(70, 214, 140, 0.22);
-  }
+  0%,
+  100% { opacity: 0; }
+  50% { opacity: 1; }
 }
 
 .dock__main {
@@ -283,8 +280,6 @@ function focus (s) {
 }
 
 .ring__arc {
-  stroke-dasharray: 150.8;
-  animation: ring-sweep 60s linear infinite;
   fill: none;
   stroke: var(--ptt-green);
   stroke-width: 3;
@@ -295,24 +290,6 @@ function focus (s) {
 .dock--paused .ring__arc {
   stroke: var(--ptt-amber);
   filter: drop-shadow(0 0 4px rgba(255, 194, 71, 0.6));
-}
-
-.ring__tipg {
-  transform-origin: 28px 28px;
-  animation: ring-spin 60s linear infinite;
-}
-
-.ring--stopped {
-  animation-play-state: paused;
-}
-
-@keyframes ring-sweep {
-  from { stroke-dashoffset: 150.8; }
-  to { stroke-dashoffset: 0; }
-}
-
-@keyframes ring-spin {
-  to { transform: rotate(360deg); }
 }
 
 .ring__tip {
@@ -411,6 +388,9 @@ function focus (s) {
 }
 
 .sec {
+  /* own GPU layer: the once-a-second roll composites without repainting
+     the panel (measured: about half the mini-timer's repaints) */
+  will-change: transform, opacity;
   position: absolute;
   left: 0;
   top: 0;
@@ -523,18 +503,12 @@ function focus (s) {
 
 .dock__dot--run {
   background: var(--ptt-green);
-  animation: dock-pulse 1.6s ease-out infinite;
 }
 
 .dock__dot--pause {
   background: var(--ptt-amber);
 }
 
-@keyframes dock-pulse {
-  0% { box-shadow: 0 0 0 0 rgba(70, 214, 140, 0.6); }
-  70% { box-shadow: 0 0 0 7px rgba(70, 214, 140, 0); }
-  100% { box-shadow: 0 0 0 0 rgba(70, 214, 140, 0); }
-}
 
 /* ---- enter / leave ---- */
 
