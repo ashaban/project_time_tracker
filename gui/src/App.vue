@@ -20,6 +20,12 @@
           >
             <v-icon size="18">{{ item.icon }}</v-icon>
             <span>{{ item.title }}</span>
+            <span
+              v-if="item.name === 'TrackTime' && sessions.length"
+              class="nav__live"
+              :class="{ 'nav__live--paused': !runningCount }"
+              :title="runningCount ? `${runningCount} timer${runningCount > 1 ? 's' : ''} running` : 'Timer paused'"
+            />
           </router-link>
         </nav>
 
@@ -93,15 +99,19 @@
         </transition>
       </router-view>
     </v-main>
+
+    <LiveTimer />
   </v-app>
 </template>
 
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useUi } from '@/composables/useUi'
 import { useAuth } from '@/composables/useAuth'
+import { useSessions } from '@/composables/useSessions'
 import BrandMark from '@/components/BrandMark.vue'
+import LiveTimer from '@/components/LiveTimer.vue'
 
 const NAV = [
   { name: 'TrackTime', title: 'Track', icon: 'mdi-timer-play-outline' },
@@ -114,14 +124,24 @@ const NAV = [
 const ui = useUi()
 const router = useRouter()
 const { auth, logout } = useAuth()
+const { sessions, runningCount, clearAll } = useSessions()
 
 const drawer = ref(false)
+
+// Tab icon gets a green dot while any timer runs
+watch(runningCount, (n) => {
+  const link = document.getElementById('favicon')
+  if (link) {
+    link.href = `${import.meta.env.BASE_URL}${n ? 'favicon-live.svg' : 'favicon.svg'}`
+  }
+}, { immediate: true })
 const initial = computed(() => (auth.user ? auth.user.username.charAt(0).toUpperCase() : ''))
 
 async function signOut () {
-  // Leave the page first so running timers save their progress while the
-  // session cookie is still valid.
+  // Save timers while the session cookie is still valid, then sign out.
+  // They keep counting on the server and reappear at the next sign-in.
   await router.push({ name: 'Login' })
+  await clearAll()
   await logout()
 }
 </script>
@@ -198,6 +218,26 @@ async function signOut () {
   color: #fff;
   background: linear-gradient(135deg, rgba(154, 125, 255, 0.9), rgba(106, 72, 255, 0.9));
   box-shadow: 0 6px 18px rgba(122, 92, 255, 0.4);
+}
+
+.nav__live {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  margin-left: 2px;
+  background: var(--ptt-green);
+  animation: nav-live 1.6s ease-out infinite;
+}
+
+.nav__live--paused {
+  background: var(--ptt-amber);
+  animation: none;
+}
+
+@keyframes nav-live {
+  0% { box-shadow: 0 0 0 0 rgba(70, 214, 140, 0.7); }
+  70% { box-shadow: 0 0 0 6px rgba(70, 214, 140, 0); }
+  100% { box-shadow: 0 0 0 0 rgba(70, 214, 140, 0); }
 }
 
 .nav__link--active:hover {

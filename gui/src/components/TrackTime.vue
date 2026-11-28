@@ -254,7 +254,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useUi } from '@/composables/useUi'
 import { useAlerts } from '@/composables/useAlerts'
 import { useProjects } from '@/composables/useProjects'
@@ -271,15 +271,14 @@ const {
   focused,
   runningCount,
   sessionFor,
-  loadSessions,
+  ensureLoaded,
   startSession,
   setStartTime,
   resume,
   pause,
   reset,
   finish,
-  scheduleSave,
-  dispose
+  scheduleSave
 } = useSessions()
 
 const project = ref('')
@@ -494,13 +493,12 @@ async function saveTime () {
 
 onMounted(async () => {
   getProjects('active')
-  await loadSessions()
+  await ensureLoaded()
   if (focusedProject.value) {
     project.value = focusedProject.value
   }
 })
 
-onUnmounted(dispose)
 </script>
 
 <style scoped>

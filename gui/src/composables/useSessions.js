@@ -42,9 +42,20 @@ function lapEndInstant (lap) {
   return isNaN(t) ? null : t
 }
 
-const DEFAULT_TITLE = 'Project Time Tracking'
+const DEFAULT_TITLE = 'Project Time Tracker'
+
+// One shared store for the whole app, so the Track page and the floating
+// mini-timer on other pages drive the same live sessions and ticker.
+let store = null
 
 export function useSessions () {
+  if (!store) {
+    store = createStore()
+  }
+  return store
+}
+
+function createStore () {
   const ui = useUi()
 
   const sessions = ref([])
@@ -57,6 +68,8 @@ export function useSessions () {
 
   let ticker = null
   const saveTimers = new Map()
+  let loaded = false
+  let loading = null
 
   function sessionFor (projectId) {
     return sessions.value.find((s) => s.data.project === projectId) || null
@@ -72,7 +85,7 @@ export function useSessions () {
     }
     const f = focused.value
     if (f && f.data.running) {
-      document.title = f.data.worked.split('.')[0]
+      document.title = '● ' + f.data.worked.split('.')[0]
     }
   }
 
@@ -86,6 +99,8 @@ export function useSessions () {
     if (ticker && !sessions.value.some((s) => s.data.running)) {
       clearInterval(ticker)
       ticker = null
+      const f = focused.value
+      document.title = f ? '❚❚ ' + f.data.worked.split('.')[0] : DEFAULT_TITLE
     }
   }
 
@@ -151,7 +166,29 @@ export function useSessions () {
     focusedProject.value = first ? first.data.project : ''
     if (sessions.value.some((s) => s.data.running)) {
       ensureTicker()
+    } else {
+      // Paused sessions: compute the frozen elapsed time once for display
+      for (const s of sessions.value) {
+        if (s.timeStoppedD) {
+          s.data.worked = formatElapsed(s.timeStoppedD - s.timeBeganD - s.stoppedDuration)
+        }
+      }
     }
+    loaded = true
+  }
+
+  // Loads the server's sessions once per sign-in; later callers share the
+  // in-memory state (which already holds any unsaved edits).
+  function ensureLoaded () {
+    if (loaded) {
+      return Promise.resolve()
+    }
+    if (!loading) {
+      loading = loadSessions().finally(() => {
+        loading = null
+      })
+    }
+    return loading
   }
 
   function startSession (projectId, initialTask = '') {
@@ -285,7 +322,9 @@ export function useSessions () {
     remove(s)
   }
 
-  function dispose () {
+  // Saves anything pending, then forgets every session (used on sign-out,
+  // while the session cookie is still valid).
+  async function clearAll () {
     if (ticker) {
       clearInterval(ticker)
       ticker = null
@@ -294,9 +333,10 @@ export function useSessions () {
       clearTimeout(timer)
     }
     saveTimers.clear()
-    for (const s of sessions.value) {
-      updateProgress(s)
-    }
+    await Promise.allSettled(sessions.value.map((s) => api.post('/UpdateProgress', { timeData: s.data })))
+    sessions.value = []
+    focusedProject.value = ''
+    loaded = false
     document.title = DEFAULT_TITLE
   }
 
@@ -307,6 +347,7 @@ export function useSessions () {
     runningCount,
     sessionFor,
     loadSessions,
+    ensureLoaded,
     startSession,
     setStartTime,
     resume,
@@ -314,6 +355,6 @@ export function useSessions () {
     reset,
     finish,
     scheduleSave,
-    dispose
+    clearAll
   }
 }
